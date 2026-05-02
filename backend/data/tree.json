@@ -1,0 +1,185 @@
+{
+  "name": "claude-code",
+  "type": "directory",
+  "description": "Claude Code 项目根目录",
+  "children": [
+    {
+      "name": "src",
+      "type": "directory",
+      "description": "源代码目录",
+      "children": [
+        {
+          "name": "core",
+          "type": "directory",
+          "description": "核心引擎模块",
+          "children": [
+            { "name": "agent.ts", "type": "file", "description": "Agent 主循环实现，管理 Think-Act-Observe 迭代", "size": "45KB", "importance": "critical" },
+            { "name": "loop.ts", "type": "file", "description": "循环控制逻辑，包括终止条件和迭代管理", "size": "18KB", "importance": "high" },
+            { "name": "message.ts", "type": "file", "description": "消息类型定义和序列化逻辑", "size": "12KB", "importance": "high" },
+            { "name": "conversation.ts", "type": "file", "description": "对话管理器，维护多轮对话状态", "size": "22KB", "importance": "high" },
+            { "name": "context.ts", "type": "file", "description": "上下文窗口管理和压缩策略", "size": "28KB", "importance": "critical" },
+            { "name": "streaming.ts", "type": "file", "description": "SSE 流式响应处理", "size": "15KB", "importance": "medium" },
+            { "name": "error.ts", "type": "file", "description": "错误处理和重试逻辑", "size": "8KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "tools",
+          "type": "directory",
+          "description": "内置工具实现",
+          "children": [
+            { "name": "index.ts", "type": "file", "description": "工具注册表，管理所有工具的注册和查找", "size": "20KB", "importance": "critical" },
+            { "name": "bash.ts", "type": "file", "description": "Shell 命令执行工具，支持超时和后台运行", "size": "25KB", "importance": "high" },
+            { "name": "fileRead.ts", "type": "file", "description": "文件读取工具，支持文本和图片", "size": "15KB", "importance": "high" },
+            { "name": "fileWrite.ts", "type": "file", "description": "文件创建和覆盖工具", "size": "12KB", "importance": "high" },
+            { "name": "fileEdit.ts", "type": "file", "description": "精确字符串替换编辑工具", "size": "18KB", "importance": "critical" },
+            { "name": "glob.ts", "type": "file", "description": "文件模式匹配搜索工具", "size": "10KB", "importance": "medium" },
+            { "name": "grep.ts", "type": "file", "description": "文件内容搜索工具（基于 ripgrep）", "size": "14KB", "importance": "high" },
+            { "name": "agent.ts", "type": "file", "description": "子代理派发工具", "size": "22KB", "importance": "high" },
+            { "name": "webFetch.ts", "type": "file", "description": "网页内容获取工具", "size": "12KB", "importance": "medium" },
+            { "name": "webSearch.ts", "type": "file", "description": "网络搜索工具", "size": "10KB", "importance": "medium" },
+            { "name": "git.ts", "type": "file", "description": "Git 操作工具集（status/diff/commit 等）", "size": "30KB", "importance": "high" },
+            { "name": "notebook.ts", "type": "file", "description": "Jupyter Notebook 编辑工具", "size": "16KB", "importance": "low" }
+          ]
+        },
+        {
+          "name": "permissions",
+          "type": "directory",
+          "description": "权限控制系统",
+          "children": [
+            { "name": "manager.ts", "type": "file", "description": "权限管理器，协调所有权限检查", "size": "20KB", "importance": "critical" },
+            { "name": "rules.ts", "type": "file", "description": "权限规则定义和匹配引擎", "size": "15KB", "importance": "high" },
+            { "name": "presets.ts", "type": "file", "description": "预设权限配置（plan/edit/full）", "size": "8KB", "importance": "high" },
+            { "name": "prompt.ts", "type": "file", "description": "用户确认提示界面逻辑", "size": "10KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "mcp",
+          "type": "directory",
+          "description": "Model Context Protocol 实现",
+          "children": [
+            { "name": "client.ts", "type": "file", "description": "MCP 客户端，连接和通信管理", "size": "25KB", "importance": "high" },
+            { "name": "transport.ts", "type": "file", "description": "传输层实现（stdio / SSE）", "size": "18KB", "importance": "high" },
+            { "name": "manager.ts", "type": "file", "description": "MCP 服务器生命周期管理", "size": "15KB", "importance": "medium" },
+            { "name": "types.ts", "type": "file", "description": "MCP 协议类型定义", "size": "10KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "agents",
+          "type": "directory",
+          "description": "子代理类型定义",
+          "children": [
+            { "name": "types.ts", "type": "file", "description": "子代理类型定义和接口", "size": "8KB", "importance": "medium" },
+            { "name": "explore.ts", "type": "file", "description": "Explore 子代理（快速代码搜索）", "size": "15KB", "importance": "high" },
+            { "name": "plan.ts", "type": "file", "description": "Plan 子代理（架构规划）", "size": "12KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "context",
+          "type": "directory",
+          "description": "上下文管理",
+          "children": [
+            { "name": "manager.ts", "type": "file", "description": "上下文管理器主逻辑", "size": "25KB", "importance": "critical" },
+            { "name": "compression.ts", "type": "file", "description": "消息压缩算法实现", "size": "18KB", "importance": "high" },
+            { "name": "claudeMd.ts", "type": "file", "description": "CLAUDE.md 文件加载和解析", "size": "12KB", "importance": "high" },
+            { "name": "cache.ts", "type": "file", "description": "Prompt Caching 策略实现", "size": "10KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "config",
+          "type": "directory",
+          "description": "配置管理",
+          "children": [
+            { "name": "settings.ts", "type": "file", "description": "用户和项目设置管理", "size": "15KB", "importance": "medium" },
+            { "name": "models.ts", "type": "file", "description": "模型配置和选择逻辑", "size": "8KB", "importance": "medium" },
+            { "name": "paths.ts", "type": "file", "description": "路径配置和安全检查", "size": "10KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "ui",
+          "type": "directory",
+          "description": "终端 UI 组件",
+          "children": [
+            { "name": "app.tsx", "type": "file", "description": "主应用组件，Ink 渲染入口", "size": "20KB", "importance": "high" },
+            { "name": "prompt.tsx", "type": "file", "description": "用户输入提示组件", "size": "12KB", "importance": "medium" },
+            { "name": "markdown.tsx", "type": "file", "description": "终端 Markdown 渲染组件", "size": "15KB", "importance": "medium" },
+            { "name": "diff.tsx", "type": "file", "description": "代码 Diff 展示组件", "size": "10KB", "importance": "medium" },
+            { "name": "progress.tsx", "type": "file", "description": "任务进度和状态展示", "size": "8KB", "importance": "low" }
+          ]
+        },
+        {
+          "name": "utils",
+          "type": "directory",
+          "description": "工具函数",
+          "children": [
+            { "name": "tokens.ts", "type": "file", "description": "Token 计数和估算工具", "size": "8KB", "importance": "medium" },
+            { "name": "paths.ts", "type": "file", "description": "路径处理和安全检查工具", "size": "10KB", "importance": "medium" },
+            { "name": "logger.ts", "type": "file", "description": "日志记录工具", "size": "6KB", "importance": "low" },
+            { "name": "retry.ts", "type": "file", "description": "重试和错误恢复工具", "size": "8KB", "importance": "medium" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "scripts",
+      "type": "directory",
+      "description": "构建和工具脚本",
+      "children": [
+        { "name": "build.ts", "type": "file", "description": "构建脚本，使用 Bun 打包", "size": "5KB", "importance": "low" },
+        { "name": "test.ts", "type": "file", "description": "测试运行脚本", "size": "3KB", "importance": "low" }
+      ]
+    },
+    {
+      "name": "tests",
+      "type": "directory",
+      "description": "测试文件",
+      "children": [
+        {
+          "name": "unit",
+          "type": "directory",
+          "description": "单元测试",
+          "children": [
+            { "name": "agent.test.ts", "type": "file", "description": "Agent 循环单元测试", "size": "15KB", "importance": "medium" },
+            { "name": "tools.test.ts", "type": "file", "description": "工具系统单元测试", "size": "20KB", "importance": "medium" },
+            { "name": "permissions.test.ts", "type": "file", "description": "权限系统单元测试", "size": "12KB", "importance": "medium" }
+          ]
+        },
+        {
+          "name": "integration",
+          "type": "directory",
+          "description": "集成测试",
+          "children": [
+            { "name": "e2e.test.ts", "type": "file", "description": "端到端集成测试", "size": "25KB", "importance": "medium" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "package.json",
+      "type": "file",
+      "description": "项目依赖和脚本配置",
+      "size": "2KB",
+      "importance": "high"
+    },
+    {
+      "name": "tsconfig.json",
+      "type": "file",
+      "description": "TypeScript 编译配置",
+      "size": "1KB",
+      "importance": "low"
+    },
+    {
+      "name": "README.md",
+      "type": "file",
+      "description": "项目说明文档",
+      "size": "8KB",
+      "importance": "medium"
+    },
+    {
+      "name": "LICENSE",
+      "type": "file",
+      "description": "MIT 开源许可证",
+      "size": "1KB",
+      "importance": "low"
+    }
+  ]
+}

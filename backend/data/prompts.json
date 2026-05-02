@@ -1,0 +1,278 @@
+{
+  "overview": {
+    "title": "Claude Code 提示词工程分析",
+    "description": "剖析 Claude Code 的 Prompt 设计：系统指令、工具描述、上下文注入、缓存策略。",
+    "stats": [
+      { "label": "系统提示词层级", "value": "4 层", "icon": "layers" },
+      { "label": "内置工具描述", "value": "20+", "icon": "tools" },
+      { "label": "Prompt 缓存策略", "value": "3 级", "icon": "cache" },
+      { "label": "上下文窗口", "value": "200K tokens", "icon": "window" }
+    ]
+  },
+  "promptLayers": [
+    {
+      "id": "system-base",
+      "name": "基础系统指令",
+      "position": 1,
+      "priority": "最高",
+      "lifetime": "整个会话",
+      "description": "定义身份、行为准则和基本约束。告诉模型「你是谁」「该怎么做」。",
+      "content": {
+        "sections": [
+          {
+            "title": "身份定义",
+            "purpose": "命令行编程助手身份",
+            "example": "You are Claude Code, Anthropic's official CLI for Claude.\nYou are an interactive agent that helps users with software engineering tasks.",
+            "analysis": "「官方 CLI」建立权威性，「交互式代理」暗示自主决策能力。"
+          },
+          {
+            "title": "核心行为准则",
+            "purpose": "安全与行为边界",
+            "example": "- Assist with authorized security testing...\n- Refuse requests for destructive techniques...\n- You must NEVER generate or guess URLs...",
+            "analysis": "使用 NEVER 等强约束词确保关键规则不被忽略。"
+          },
+          {
+            "title": "工具使用规范",
+            "purpose": "工具选择优先级",
+            "example": "- Prefer dedicated tools over Bash when one fits\n- Use TaskCreate to plan and track work\n- Prefer editing existing files to creating new ones",
+            "analysis": "专用工具 > 通用 Bash，减少不必要的 Shell 命令。"
+          },
+          {
+            "title": "代码风格指引",
+            "purpose": "防止过度工程化",
+            "example": "- Default to writing no comments\n- Don't add error handling for scenarios that can't happen\n- Avoid backwards-compatibility hacks",
+            "analysis": "否定式指令（Don't、Avoid）比「写简洁代码」更具体有效。"
+          }
+        ]
+      },
+      "promptTechniques": [
+        { "technique": "否定式约束", "example": "NEVER generate or guess URLs", "why": "否定式指令不易被模型「创造性解读」绕过" },
+        { "technique": "优先级排序", "example": "安全规则 > 工具规范 > 代码风格", "why": "靠前的指令遵循倾向更强" },
+        { "technique": "场景化指导", "example": "consider the context...ask for confirmation", "why": "比泛泛的「要谨慎」更可操作" }
+      ]
+    },
+    {
+      "id": "system-context",
+      "name": "环境上下文注入",
+      "position": 2,
+      "priority": "高",
+      "lifetime": "整个会话",
+      "description": "动态注入 OS、Shell、日期、模型版本等环境信息。",
+      "content": {
+        "sections": [
+          {
+            "title": "运行环境",
+            "purpose": "OS 和 Shell 感知",
+            "example": "- Platform: darwin\n- Shell: zsh\n- OS Version: Darwin 25.4.0",
+            "analysis": "macOS 上不会建议 apt-get，路径用 / 而非 \\。"
+          },
+          {
+            "title": "模型信息",
+            "purpose": "能力边界自知",
+            "example": "- You are powered by the model claude-opus-4-7.",
+            "analysis": "避免声称不具备的功能（如实时联网）。"
+          },
+          {
+            "title": "日期信息",
+            "purpose": "时间锚点",
+            "example": "Today's date is 2026/05/02.",
+            "analysis": "解决训练数据截止日期问题。"
+          }
+        ]
+      },
+      "promptTechniques": [
+        { "technique": "结构化注入", "example": "# Environment\n- Key: Value", "why": "Markdown 格式便于模型解析引用" }
+      ]
+    },
+    {
+      "id": "system-claude-md",
+      "name": "CLAUDE.md 项目指令",
+      "position": 3,
+      "priority": "中高",
+      "lifetime": "按需加载",
+      "description": "从项目目录加载的自定义指令，支持全局/项目/子目录三级。",
+      "content": {
+        "sections": [
+          {
+            "title": "多级加载",
+            "purpose": "层次化配置",
+            "example": "~/.claude/CLAUDE.md    → 全局默认\n./CLAUDE.md            → 项目优先\n./src/CLAUDE.md        → 子目录生效",
+            "analysis": "越靠近工作目录优先级越高。"
+          },
+          {
+            "title": "注入机制",
+            "purpose": "OVERRIDE 优先级",
+            "example": "IMPORTANT: These instructions OVERRIDE any default behavior and you MUST follow them exactly.",
+            "analysis": "OVERRIDE 关键字确保项目规范不被默认行为覆盖。"
+          },
+          {
+            "title": "相关性过滤",
+            "purpose": "避免无关干扰",
+            "example": "This context may or may not be relevant...You should not respond to this context unless it is highly relevant.",
+            "analysis": "防止无关的项目配置干扰当前任务。"
+          }
+        ]
+      },
+      "promptTechniques": [
+        { "technique": "优先级覆盖", "example": "OVERRIDE any default behavior", "why": "消除默认行为与自定义指令的冲突" },
+        { "technique": "相关性门控", "example": "unless it is highly relevant", "why": "避免无关配置干扰" }
+      ]
+    },
+    {
+      "id": "system-tools",
+      "name": "工具描述注入",
+      "position": 4,
+      "priority": "中",
+      "lifetime": "整个会话",
+      "description": "所有工具的名称、描述、Schema 注入系统提示词。",
+      "content": {
+        "sections": [
+          {
+            "title": "描述即文档",
+            "purpose": "工具描述是模型的使用手册",
+            "example": "description: 'Executes a given bash command...'\nIMPORTANT: Avoid using this tool to run cat, head, tail...",
+            "analysis": "描述不仅说「能做什么」，还说「什么时候不该用」。"
+          },
+          {
+            "title": "优先级引导",
+            "purpose": "专用 > 通用",
+            "example": "- Prefer dedicated tools over Bash\n- Use the Agent tool with specialized agents",
+            "analysis": "优先级链减少不必要的 Shell 命令。"
+          }
+        ]
+      },
+      "promptTechniques": [
+        { "technique": "负面示例", "example": "Avoid using this tool to run cat...", "why": "防止工具误用比事后处理错误更高效" }
+      ]
+    }
+  ],
+  "promptPatterns": [
+    {
+      "id": "react-loop",
+      "name": "ReAct 循环模式",
+      "category": "核心模式",
+      "description": "Think → Act → Observe 迭代循环，逐步逼近正确结果。",
+      "howItWorks": ["系统提示词定义工具集和使用规范", "模型决定直接回复或调用工具", "工具结果作为新上下文反馈", "循环直到任务完成"],
+      "keyInsight": "模型不是一次性给答案，而是在多轮交互中逐步逼近。",
+      "promptExample": "// 隐含的 ReAct 指令\n'You are an interactive agent...'\n'Use the Bash tool to execute...'\n'Output text to communicate...'"
+    },
+    {
+      "id": "tool-selection",
+      "name": "工具选择引导",
+      "category": "工具模式",
+      "description": "通过描述和优先级指引，引导模型选最合适的工具。",
+      "howItWorks": ["工具描述含使用场景", "系统提示词定义优先级", "描述含「不该用」的负面指导"],
+      "keyInsight": "工具选择质量直接影响效率和安全性。",
+      "promptExample": "// 优先级链\nRead > cat\nEdit > sed\nGlob > find\nGrep > grep\nBash = 最后手段"
+    },
+    {
+      "id": "safety-constraints",
+      "name": "安全约束嵌入",
+      "category": "安全模式",
+      "description": "安全约束分散嵌入各处，而非集中在一处。",
+      "howItWorks": ["安全规则分散在不同位置", "关键指令用 NEVER/MUST", "危险操作需用户确认"],
+      "keyInsight": "集中式安全策略容易在长上下文中「遗忘」。",
+      "promptExample": "// 分散嵌入\n位置1: NEVER generate URLs\n位置2: Bash: consider before running\n位置3: check with user before proceeding"
+    },
+    {
+      "id": "context-management",
+      "name": "上下文窗口管理",
+      "category": "上下文模式",
+      "description": "通过 Prompt 设计管理有限的上下文窗口。",
+      "howItWorks": ["系统指令标记缓存断点", "CLAUDE.md 按相关性加载", "工具结果可能被截断", "对话历史滑动窗口压缩"],
+      "keyInsight": "上下文窗口是稀缺资源，核心挑战是放入最有价值的信息。",
+      "promptExample": "// 优先级层次\n1. 系统指令（缓存）\n2. CLAUDE.md（按需）\n3. 对话历史（压缩）\n4. 工具结果（截断）"
+    },
+    {
+      "id": "output-format",
+      "name": "输出格式控制",
+      "category": "交互模式",
+      "description": "控制模型输出格式，确保用户体验一致。",
+      "howItWorks": ["执行工具时简要说明", "工具调用不直接展示", "最终回复用 Markdown", "完成后简洁总结"],
+      "keyInsight": "既要给足够信息，又不能信息过载。",
+      "promptExample": "'Brief is good — silent is not.'\n'End-of-turn summary: one or two sentences.'"
+    },
+    {
+      "id": "error-recovery",
+      "name": "错误恢复模式",
+      "category": "鲁棒性",
+      "description": "遇到问题时先诊断再修复，不用 hack 绕过。",
+      "howItWorks": ["工具失败分析原因而非盲目重试", "遇到阻碍探索替代方案", "不确定操作先询问用户"],
+      "keyInsight": "引导模型像谨慎的开发者一样处理问题。",
+      "promptExample": "'do not use destructive actions as a shortcut'\n'identify root causes and fix underlying issues'"
+    }
+  ],
+  "toolPromptDesign": [
+    {
+      "tool": "Bash",
+      "category": "Shell 执行",
+      "description": "描述最长，覆盖最多边界情况和安全约束。",
+      "keyDesignPoints": [
+        { "point": "专用工具优先", "detail": "开头就指出应优先用 Read/Edit 等", "impact": "减少 Shell 命令，提高安全性" },
+        { "point": "路径安全", "detail": "用绝对路径、不 cd", "impact": "防路径混乱" },
+        { "point": "Git 安全协议", "detail": "嵌入完整 Git 安全规范", "impact": "保护 Git 历史" }
+      ],
+      "promptSnippet": "IMPORTANT: Avoid using this tool to run cat, head, tail, sed, awk, or echo commands...\n\n# Committing changes with git\nOnly create commits when requested by the user."
+    },
+    {
+      "tool": "Edit",
+      "category": "文件编辑",
+      "description": "精确字符串替换，最核心的代码编辑手段。",
+      "keyDesignPoints": [
+        { "point": "唯一性约束", "detail": "old_string 必须唯一匹配", "impact": "防止意外修改多处" },
+        { "point": "读取前置", "detail": "必须先 Read 再 Edit", "impact": "确保基于最新内容编辑" }
+      ],
+      "promptSnippet": "The edit will FAIL if old_string is not unique in the file.\nALWAYS prefer editing existing files. NEVER write new files unless required."
+    },
+    {
+      "tool": "Agent",
+      "category": "子代理",
+      "description": "派发子任务给专用子代理。",
+      "keyDesignPoints": [
+        { "point": "类型选择", "detail": "Explore/Plan/General 三种类型", "impact": "不同任务用不同代理" },
+        { "point": "上下文隔离", "detail": "子代理从零开始", "impact": "保护主上下文窗口" }
+      ],
+      "promptSnippet": "Launch a new agent to handle complex, multi-step tasks.\n- Explore: Fast read-only search\n- Plan: Software architect\n- General: General-purpose"
+    },
+    {
+      "tool": "Read",
+      "category": "文件读取",
+      "description": "信息获取基础手段，支持多格式。",
+      "keyDesignPoints": [
+        { "point": "大文件分段", "detail": "offset/limit 参数", "impact": "避免浪费上下文" },
+        { "point": "多模态", "detail": "支持图片和 PDF", "impact": "扩展信息获取能力" }
+      ],
+      "promptSnippet": "The file_path must be an absolute path.\nWhen you know which part you need, only read that part."
+    }
+  ],
+  "cachingStrategy": {
+    "title": "Prompt Caching 策略",
+    "description": "标记缓存断点，将不变内容缓存，避免每次重新处理。",
+    "layers": [
+      { "name": "系统指令", "content": "基础系统指令 + 行为准则", "ttl": "5 分钟", "cacheHitRate": "~99%" },
+      { "name": "工具定义", "content": "工具名称/描述/Schema", "ttl": "5 分钟", "cacheHitRate": "~95%" },
+      { "name": "CLAUDE.md", "content": "项目指令", "ttl": "5 分钟", "cacheHitRate": "~90%" }
+    ],
+    "implementation": {
+      "example": "{\n  \"system\": [{\n    \"text\": \"You are Claude Code...\",\n    \"cache_control\": { \"type\": \"ephemeral\" }\n  }],\n  \"tools\": [...],  // 也标记缓存\n  \"messages\": [...] // 不缓存\n}",
+      "notes": ["TTL 5 分钟", "只有前缀相同才能复用", "对话历史不缓存", "缓存命中成本约 10%"]
+    }
+  },
+  "permissionPromptDesign": {
+    "title": "权限确认 Prompt 设计",
+    "description": "敏感操作的确认提示设计直接影响安全感知。",
+    "patterns": [
+      { "pattern": "操作透明化", "example": "允许执行 Bash(rm -rf /tmp/)？", "design": "展示完整命令而非抽象描述" },
+      { "pattern": "记忆化选择", "example": "[允许本次] [始终允许 git status]", "design": "频繁安全操作可一键授权" },
+      { "pattern": "分级提示", "example": "低风险→静默 中风险→确认 高风险→警告", "design": "避免用户无脑点允许" }
+    ]
+  },
+  "subAgentPromptDesign": {
+    "title": "子代理 Prompt 设计",
+    "description": "子代理需要更具体的任务描述、更窄的工具集、明确的输出格式。",
+    "patterns": [
+      { "agentType": "Explore", "promptStrategy": "只读搜索", "keyInstructions": ["只允许读取", "指定搜索范围", "返回简洁摘要"], "example": "Agent({subagent_type:'Explore', prompt:'Find auth middleware. Report: path, lines. Under 200 words.'})" },
+      { "agentType": "Plan", "promptStrategy": "架构规划", "keyInstructions": ["先探索再方案", "明确输出格式", "考虑权衡"], "example": "Agent({subagent_type:'Plan', prompt:'Design JWT migration. Identify affected files and breaking changes.'})" }
+    ]
+  }
+}

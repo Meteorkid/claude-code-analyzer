@@ -1,0 +1,127 @@
+{
+  "nodes": [
+    {
+      "id": "user-input",
+      "type": "input",
+      "label": "用户输入",
+      "description": "用户在终端中输入的自然语言指令，可以是代码修改请求、问题咨询、调试命令等",
+      "category": "interface",
+      "details": "支持多行输入、斜杠命令（/help、/clear、/compact 等）、管道输入。输入会经过预处理和安全检查后进入系统。"
+    },
+    {
+      "id": "conversation",
+      "type": "process",
+      "label": "对话管理器",
+      "description": "管理多轮对话上下文，维护消息历史，处理上下文压缩",
+      "category": "core",
+      "details": "负责：1) 消息序列化与存储；2) 上下文窗口管理（自动压缩旧消息）；3) 系统提示词注入；4) 对话状态持久化。使用滑动窗口策略保持关键上下文。"
+    },
+    {
+      "id": "agent-loop",
+      "type": "process",
+      "label": "Agent 循环",
+      "description": "核心决策引擎，驱动 Think → Act → Observe 循环",
+      "category": "core",
+      "details": "Agent 循环是整个系统的心脏。每次迭代：1) 将当前上下文发送给 Claude API；2) 解析模型响应（可能是文本回复或工具调用）；3) 执行工具调用并收集结果；4) 将结果反馈给模型继续推理。循环持续直到模型给出最终回复或达到迭代上限。"
+    },
+    {
+      "id": "tool-system",
+      "type": "process",
+      "label": "工具系统",
+      "description": "管理和执行 20+ 内置工具，是 AI 与外部世界交互的桥梁",
+      "category": "core",
+      "details": "工具系统采用注册模式，每个工具包含：name（名称）、description（描述，告诉 AI 何时使用）、input_schema（参数 JSON Schema）、execute（执行函数）。工具分为几大类：文件操作、代码搜索、Shell 执行、Git 操作、Web 交互等。"
+    },
+    {
+      "id": "permission-system",
+      "type": "process",
+      "label": "权限控制",
+      "description": "多级权限系统，控制工具执行的安全边界",
+      "category": "security",
+      "details": "三级权限模型：1) Allow（自动允许，如文件读取）；2) Ask（每次询问，如文件写入）；3) Deny（自动拒绝，如 rm -rf /）。支持权限预设（plan/edit/full）和细粒度自定义规则。"
+    },
+    {
+      "id": "context-management",
+      "type": "process",
+      "label": "上下文管理",
+      "description": "智能管理模型上下文窗口，平衡信息量与 token 消耗",
+      "category": "core",
+      "details": "上下文管理器负责：1) CLAUDE.md 项目指令加载；2) 代码库索引与摘要；3) 上下文压缩（保留关键信息，删除冗余内容）；4) 缓存优化（利用 Anthropic 的 prompt caching 减少重复 token 处理）。"
+    },
+    {
+      "id": "mcp-protocol",
+      "type": "process",
+      "label": "MCP 协议",
+      "description": "Model Context Protocol，支持扩展外部工具和数据源",
+      "category": "extension",
+      "details": "MCP（Model Context Protocol）是 Anthropic 定义的开放协议，允许 Claude Code 连接外部工具服务器。支持 stdio 和 SSE 两种传输方式，可以集成数据库查询、API 调用、自定义工具等。配置通过 .claude/settings.json 或项目级配置。"
+    },
+    {
+      "id": "claude-api",
+      "type": "process",
+      "label": "Claude API",
+      "description": "与 Anthropic API 通信，发送请求并处理流式响应",
+      "category": "external",
+      "details": "使用 Anthropic SDK 与 Claude API 交互。关键特性：1) 流式响应（SSE）实现打字机效果；2) 工具调用协议（tool_use / tool_result）；3) Prompt Caching 减少重复处理；4) 自动重试与错误处理；5) 多模型支持（Opus/Sonnet/Haiku）。"
+    },
+    {
+      "id": "file-system",
+      "type": "output",
+      "label": "文件系统",
+      "description": "读写项目文件，支持代码编辑和文件操作",
+      "category": "io",
+      "details": "文件操作工具集：Read（读取文件内容）、Write（创建/覆盖文件）、Edit（精确字符串替换）、Glob（文件搜索）、Grep（内容搜索）。所有操作都有路径安全检查，限制在允许的目录范围内。"
+    },
+    {
+      "id": "shell",
+      "type": "output",
+      "label": "Shell 执行",
+      "description": "执行系统命令，支持后台运行和超时控制",
+      "category": "io",
+      "details": "Bash 工具支持：1) 任意 Shell 命令执行；2) 超时控制（默认 2 分钟，最大 10 分钟）；3) 后台运行（run_in_background）；4) 命令输出捕获（stdout + stderr）；5) 工作目录管理。执行前需要用户确认（除非在 Allow 列表中）。"
+    },
+    {
+      "id": "git-ops",
+      "type": "output",
+      "label": "Git 操作",
+      "description": "Git 版本控制操作，包括提交、分支、查看历史等",
+      "category": "io",
+      "details": "Git 集成功能：1) 状态查看（git status/diff/log）；2) 提交创建（自动分析变更并生成 commit message）；3) 分支管理；4) PR 创建与管理（通过 gh CLI）；5) 冲突解决辅助。遵循安全协议，不自动执行破坏性操作。"
+    },
+    {
+      "id": "sub-agent-system",
+      "type": "process",
+      "label": "子代理系统",
+      "description": "派发独立子任务给专用代理并行执行",
+      "category": "core",
+      "details": "Agent 工具允许主循环派发子任务。子代理类型：1) Explore（快速代码搜索，只读）；2) Plan（架构设计与规划）；3) General（通用任务）。每个子代理有独立上下文，完成后返回结果摘要。支持前台和后台执行模式。"
+    },
+    {
+      "id": "output",
+      "type": "output",
+      "label": "用户输出",
+      "description": "最终回复展示给用户，包括文本、代码、diff 等",
+      "category": "interface",
+      "details": "输出格式：1) Markdown 渲染的文本回复；2) 代码块（带语法高亮）；3) Diff 展示（代码变更）；4) 工具执行过程展示；5) 任务进度追踪。支持终端和 IDE 两种展示模式。"
+    }
+  ],
+  "edges": [
+    { "source": "user-input", "target": "conversation", "label": "输入处理" },
+    { "source": "conversation", "target": "agent-loop", "label": "上下文传递" },
+    { "source": "agent-loop", "target": "claude-api", "label": "推理请求" },
+    { "source": "claude-api", "target": "agent-loop", "label": "模型响应" },
+    { "source": "agent-loop", "target": "tool-system", "label": "工具调用" },
+    { "source": "tool-system", "target": "permission-system", "label": "权限检查" },
+    { "source": "permission-system", "target": "tool-system", "label": "授权结果" },
+    { "source": "tool-system", "target": "file-system", "label": "文件操作" },
+    { "source": "tool-system", "target": "shell", "label": "命令执行" },
+    { "source": "tool-system", "target": "git-ops", "label": "Git 操作" },
+    { "source": "tool-system", "target": "mcp-protocol", "label": "MCP 调用" },
+    { "source": "tool-system", "target": "agent-loop", "label": "执行结果" },
+    { "source": "agent-loop", "target": "sub-agent-system", "label": "子任务派发" },
+    { "source": "sub-agent-system", "target": "agent-loop", "label": "子任务结果" },
+    { "source": "context-management", "target": "conversation", "label": "上下文注入" },
+    { "source": "agent-loop", "target": "output", "label": "最终回复" },
+    { "source": "output", "target": "user-input", "label": "展示结果" }
+  ]
+}

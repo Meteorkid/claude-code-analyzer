@@ -1,0 +1,179 @@
+{
+  "overview": {
+    "title": "上下文管理深度分析",
+    "description": "上下文管理是 Claude Code 最核心的技术挑战之一。在 200K token 的窗口限制下，如何高效利用每一寸空间，决定了 AI 的理解深度和任务完成质量。",
+    "stats": [
+      { "label": "上下文窗口", "value": "200K", "icon": "window" },
+      { "label": "系统提示词", "value": "~50K", "icon": "layers" },
+      { "label": "缓存命中率", "value": "~90%", "icon": "cache" },
+      { "label": "压缩触发阈值", "value": "~80%", "icon": "compress" }
+    ]
+  },
+  "tokenBudget": [
+    { "label": "热区（系统指令 + 工具定义）", "tokens": 50, "color": "red" },
+    { "label": "温区（最近对话）", "tokens": 20, "color": "orange" },
+    { "label": "冷区（压缩摘要）", "tokens": 10, "color": "blue" },
+    { "label": "工作区（模型回复）", "tokens": 120, "color": "gray" }
+  ],
+  "contextArchitecture": {
+    "title": "上下文空间分配",
+    "description": "200K token 的上下文窗口被分为几个区域，每个区域有不同的缓存特性和管理策略。",
+    "zones": [
+      {
+        "name": "热区（Hot Zone）",
+        "tokens": "~50K",
+        "content": "系统指令 + 工具定义 + CLAUDE.md",
+        "cacheStrategy": "长期缓存，几乎每次请求都命中",
+        "changeFrequency": "极低——只在工具集或配置变化时更新",
+        "color": "red"
+      },
+      {
+        "name": "温区（Warm Zone）",
+        "tokens": "~10-30K",
+        "content": "最近的对话消息（5-10轮）",
+        "cacheStrategy": "部分缓存——较早的温区消息可被缓存",
+        "changeFrequency": "每轮对话更新",
+        "color": "orange"
+      },
+      {
+        "name": "冷区（Cold Zone）",
+        "tokens": "动态",
+        "content": "压缩后的旧消息摘要 + 关键工具结果",
+        "cacheStrategy": "不缓存——内容频繁变化",
+        "changeFrequency": "压缩时更新",
+        "color": "blue"
+      },
+      {
+        "name": "工作区（Working Zone）",
+        "tokens": "剩余空间",
+        "content": "模型生成的回复和中间推理",
+        "cacheStrategy": "不缓存",
+        "changeFrequency": "每轮对话",
+        "color": "gray"
+      }
+    ]
+  },
+  "promptCaching": {
+    "title": "Prompt Caching 机制",
+    "description": "Anthropic 的 Prompt Caching 是 Claude Code 性能优化的关键。通过在请求中标记缓存断点（cache breakpoints），不变的内容可以在后续请求中直接复用，token 成本降至 1/10。",
+    "howItWorks": [
+      {
+        "step": "标记缓存断点",
+        "description": "在消息数组中，将不变的内容（系统指令、工具定义）的最后一个元素标记 cache_control: { type: 'ephemeral' }",
+        "code": "messages = [\n  { role: 'system', content: systemPrompt, cache_control: { type: 'ephemeral' } },\n  // ... 历史消息 ...\n  { role: 'user', content: currentInput }\n]"
+      },
+      {
+        "step": "首次请求",
+        "description": "API 处理完整内容并缓存标记断点之前的所有内容。返回 cache_creation_input_tokens 和 cache_read_input_tokens 指标。",
+        "code": "// 响应包含缓存指标\n{\n  usage: {\n    input_tokens: 50000,\n    cache_creation_input_tokens: 45000,  // 首次创建缓存\n    cache_read_input_tokens: 0\n  }\n}"
+      },
+      {
+        "step": "后续请求",
+        "description": "API 检测到相同的前缀内容（通过哈希匹配），直接从缓存读取，只计算新增内容的 token。",
+        "code": "// 后续请求的 token 使用\n{\n  usage: {\n    input_tokens: 5000,\n    cache_creation_input_tokens: 0,\n    cache_read_input_tokens: 45000  // 从缓存读取，成本 x0.1\n  }\n}"
+      }
+    ],
+    "ttl": "缓存有效期约 5 分钟，最后使用后 5 分钟过期",
+    "minTokens": "缓存断点前的内容至少需要 1024 tokens（Claude 3.5）或 2048 tokens（Claude 3）",
+    "costBenefit": "缓存读取的价格是正常输入的 1/10，写入（首次创建）是 1.25x。对于 50K token 的系统提示词，首次请求多付 25% 成本，后续请求节省 90%。"
+  },
+  "compressionStrategies": {
+    "title": "上下文压缩策略",
+    "description": "当对话历史接近窗口限制时，Claude Code 使用多种策略压缩上下文，保持对话的连续性。",
+    "strategies": [
+      {
+        "name": "滑动窗口 + 摘要",
+        "description": "保留最近 N 条消息的完整内容，对更早的消息调用 Claude 生成摘要。摘要保留关键决策、用户需求和重要结论，删除中间推理过程。",
+        "when": "上下文使用率超过 ~80%",
+        "tradeoff": "摘要可能丢失技术细节，但保证了长对话的连续性",
+        "code": "function compressMessages(messages, maxTokens) {\n  const recent = messages.slice(-10);  // 保留最近 10 条\n  const older = messages.slice(0, -10);\n  \n  // 调用 Claude 生成摘要\n  const summary = await claude.summarize(older);\n  \n  return [\n    { role: 'system', content: `对话历史摘要: ${summary}` },\n    ...recent\n  ];\n}"
+      },
+      {
+        "name": "工具结果截断",
+        "description": "大型工具输出（如长文件内容、大量搜索结果）被截断到合理大小。Read 工具默认限制 2000 行，Grep 结果限制行数。",
+        "when": "单个工具结果超过阈值",
+        "tradeoff": "可能丢失上下文信息，但防止上下文被少数大输出撑爆",
+        "code": "// Read 工具的截断逻辑\nconst MAX_LINES = 2000;\nif (lines.length > MAX_LINES) {\n  return lines.slice(0, MAX_LINES).join('\\n') + \n    `\\n... (truncated, ${lines.length - MAX_LINES} more lines)`;\n}"
+      },
+      {
+        "name": "自动压缩命令",
+        "description": "用户可以主动触发压缩（/compact 命令），或在对话开始时自动压缩前一次会话的历史。这在恢复长会话时特别有用。",
+        "when": "用户执行 /compact 或恢复之前的会话",
+        "tradeoff": "用户主动控制压缩时机，但可能遗忘重要上下文",
+        "code": "// /compact 命令处理\nasync function handleCompact(customInstruction?) {\n  const summary = await claude.summarize(\n    conversationHistory,\n    customInstruction || '保留关键决策和技术细节'\n  );\n  conversationHistory = [\n    { role: 'system', content: summary }\n  ];\n}"
+      },
+      {
+        "name": "子代理结果摘要",
+        "description": "子代理有独立的上下文窗口，执行完成后只返回精简的结果摘要给主循环。完整的执行过程（大量搜索结果、中间推理）不进入主上下文。",
+        "when": "子代理任务完成",
+        "tradeoff": "可能遗漏子代理发现的次要信息，但保护了主上下文窗口",
+        "code": "// 子代理结果回收\nasync function executeSubAgent(task) {\n  const agent = new Agent({ tools: getAgentTools(task.type) });\n  const fullResult = await agent.run(task);\n  \n  // 只返回摘要，不返回完整过程\n  return {\n    summary: fullResult.summary,  // 精简到 1-2 段\n    keyFindings: fullResult.findings.slice(0, 5),\n    // 完整结果不进入主上下文\n  };\n}"
+      }
+    ]
+  },
+  "systemPromptStructure": {
+    "title": "系统提示词结构",
+    "description": "Claude Code 的系统提示词是上下文中最大的固定部分，约 50K tokens。它的结构设计直接影响缓存效率和模型行为。",
+    "sections": [
+      {
+        "name": "身份与行为规范",
+        "tokens": "~5K",
+        "description": "定义 Claude Code 的身份、角色和基本行为准则。包括输出语言、代码风格、安全约束等。",
+        "cacheable": true
+      },
+      {
+        "name": "工具使用指南",
+        "tokens": "~8K",
+        "description": "通用的工具使用策略：何时用专用工具 vs Bash、如何处理权限、错误处理规范等。",
+        "cacheable": true
+      },
+      {
+        "name": "工具定义（Schema）",
+        "tokens": "~20K",
+        "description": "每个工具的完整 JSON Schema 定义，包括名称、描述、参数类型、使用约束。这是最大的单一内容块。",
+        "cacheable": true
+      },
+      {
+        "name": "CLAUDE.md 注入",
+        "tokens": "~5K",
+        "description": "从各级 CLAUDE.md 文件加载的项目指令。标记为 OVERRIDE，优先级高于默认行为。",
+        "cacheable": true
+      },
+      {
+        "name": "环境信息",
+        "tokens": "~2K",
+        "description": "当前环境的元信息：操作系统、Shell、日期、可用 MCP 工具列表等。",
+        "cacheable": true
+      },
+      {
+        "name": "记忆系统指令",
+        "tokens": "~3K",
+        "description": "自动记忆系统的操作指南：何时保存记忆、记忆类型定义、MEMORY.md 管理规则。",
+        "cacheable": true
+      },
+      {
+        "name": "会话上下文",
+        "tokens": "~2K",
+        "description": "当前会话的状态：工作目录、git 分支、plan mode 状态等。这部分可能在会话中变化。",
+        "cacheable": false
+      }
+    ]
+  },
+  "advancedTopics": [
+    {
+      "title": "缓存失效策略",
+      "description": "当 CLAUDE.md 或工具集变化时，缓存断点前的内容不再匹配，需要重建缓存。Claude Code 通过将变化频率低的内容放在消息数组最前面，最大化缓存命中率。",
+      "keyInsight": "缓存匹配是基于内容哈希的前缀匹配——只要前缀不变，后续内容的变化不影响缓存命中。所以系统指令放在最前面，对话历史放在最后面。"
+    },
+    {
+      "title": "多会话缓存共享",
+      "description": "同一用户的多个会话如果使用相同的系统提示词和工具定义，可以共享缓存。这在 IDE 集成中特别有用——用户可能同时打开多个对话窗口。",
+      "keyInsight": "缓存键包含前缀哈希，所以只要两个会话的系统提示词相同（通常如此），它们可以复用同一份缓存。"
+    },
+    {
+      "title": "Token 估算的挑战",
+      "description": "精确计算 token 数需要调用 tokenizer，这在每次消息更新时太慢。Claude Code 使用基于字符数的启发式估算（英文 ~4 chars/token，中文 ~2 chars/token），在压缩触发时再做精确计算。",
+      "keyInsight": "启发式估算可能偏差 10-20%，但足够判断何时触发压缩。精确计算只在压缩过程中使用，不影响正常对话的延迟。"
+    }
+  ]
+}

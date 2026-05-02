@@ -1,0 +1,241 @@
+{
+  "overview": {
+    "title": "Memory 与持久化系统",
+    "description": "Claude Code 的记忆系统实现了跨会话的知识持久化，通过 CLAUDE.md 文件、配置系统和自动记忆机制，让 AI 在不同对话间保持对项目、用户偏好和工作上下文的理解。",
+    "stats": [
+      { "label": "记忆层次", "value": "4 层", "icon": "layers" },
+      { "label": "记忆类型", "value": "4 种", "icon": "category" },
+      { "label": "持久化方式", "value": "文件系统", "icon": "database" },
+      { "label": "配置作用域", "value": "3 级", "icon": "settings" }
+    ]
+  },
+  "memoryLayers": [
+    {
+      "id": "system-prompt",
+      "name": "系统提示词层",
+      "description": "每次会话自动加载的固定指令，定义 Claude Code 的身份、行为规范和工具使用策略。这是最稳定的记忆层，不随会话变化。",
+      "persistence": "代码内置",
+      "lifetime": "永久",
+      "examples": [
+        "身份定义：'You are Claude Code, Anthropic's official CLI for Claude'",
+        "行为规范：工具使用优先级、安全约束、输出格式要求",
+        "工具描述：每个工具的完整 Schema 和使用说明"
+      ],
+      "keyInsight": "系统提示词是最长的缓存段（~50K tokens），利用 prompt caching 可以在后续请求中完全复用，只消耗 1/10 的 token 成本。"
+    },
+    {
+      "id": "claude-md",
+      "name": "CLAUDE.md 项目记忆层",
+      "description": "通过 CLAUDE.md 文件实现的项目级持久化记忆。支持全局（~/.claude/CLAUDE.md）、项目根目录、子目录三级层次，后加载的覆盖先加载的同名配置。",
+      "persistence": "文件系统",
+      "lifetime": "跨会话",
+      "examples": [
+        "全局指令：~/.claude/CLAUDE.md 中的技术栈偏好、代码风格规范",
+        "项目指令：项目根目录 CLAUDE.md 中的架构说明、构建命令",
+        "子目录指令：src/api/CLAUDE.md 中的 API 开发规范"
+      ],
+      "keyInsight": "CLAUDE.md 使用 OVERRIDE 语义——子目录配置覆盖父目录同名项，而非合并。这确保了局部可以有例外规则。"
+    },
+    {
+      "id": "auto-memory",
+      "name": "自动记忆层",
+      "description": "Claude Code 内置的自动记忆系统，通过读写 ~/.claude/projects/<project>/memory/ 目录下的 Markdown 文件实现。支持 4 种记忆类型：user（用户画像）、feedback（行为纠正）、project（项目动态）、reference（外部资源指针）。",
+      "persistence": "文件系统",
+      "lifetime": "跨会话",
+      "examples": [
+        "user 类型：用户是资深 Go 工程师，React 新手——影响后续解释的深度和类比方式",
+        "feedback 类型：不要在每次回复末尾总结——避免重复用户已纠正的行为",
+        "project 类型：3月5日后合并冻结——影响后续建议的时间敏感度",
+        "reference 类型：Pipeline bug 追踪在 Linear INGEST 项目——快速定位外部信息"
+      ],
+      "keyInsight": "MEMORY.md 是记忆索引文件（始终加载到上下文），单条记忆是独立文件（按需读取）。这种设计让索引保持紧凑（<200行），同时支持无限量的详细记忆。"
+    },
+    {
+      "id": "session-state",
+      "name": "会话状态层",
+      "description": "当前会话内的临时状态，包括对话历史、任务列表、计划文件、工作目录等。会话结束即丢失，但通过压缩机制可以在长会话中保持关键信息。",
+      "persistence": "内存",
+      "lifetime": "会话内",
+      "examples": [
+        "对话历史：完整的用户-AI 交互记录，接近窗口限制时自动压缩",
+        "任务列表：TaskCreate/TaskUpdate 管理的结构化工作计划",
+        "计划文件：plan mode 中的设计方案，存储在 .claude/plans/",
+        "工作目录：git worktree 隔离的工作环境"
+      ],
+      "keyInsight": "会话状态使用滑动窗口策略——保留最近的完整消息，对旧消息生成摘要。摘要可能丢失细节，但保证了长会话的连续性。"
+    }
+  ],
+  "memoryTypes": [
+    {
+      "type": "user",
+      "name": "用户画像",
+      "description": "记录用户的角色、技能水平、偏好和工作方式。帮助 AI 调整沟通风格和建议的深度。",
+      "whenToSave": "了解到用户的职位、技术背景、协作偏好时",
+      "howToUse": "根据用户画像调整解释的详细程度和技术深度",
+      "fileExample": "user_role.md",
+      "contentExample": "---\nname: user-role\ndescription: Senior Go engineer, new to React\ntype: user\n---\nDeep Go expertise, first time touching React. Frame frontend explanations in terms of backend analogies.",
+      "antiPatterns": [
+        "不记录负面评价或无关的个人信息",
+        "不记录可以从代码或 git 历史中推导的信息"
+      ]
+    },
+    {
+      "type": "feedback",
+      "name": "行为反馈",
+      "description": "记录用户对 AI 行为的纠正和肯定。是最有价值的记忆类型——既记录失败（避免重蹈覆辙），也记录成功（保持有效行为）。",
+      "whenToSave": "用户纠正 AI 的做法，或确认某个非显而易见的方法有效时",
+      "howToUse": "在后续对话中遵循已验证的行为规则，避免重复被纠正的错误",
+      "fileExample": "feedback_testing.md",
+      "contentExample": "---\nname: no-mock-in-integration-tests\ntype: feedback\n---\nIntegration tests must hit a real database, not mocks.\nWhy: prior incident where mock/prod divergence masked a broken migration.\nHow to apply: when writing integration tests, use testcontainers or local DB.",
+      "antiPatterns": [
+        "只记录纠正不记录肯定——会导致 AI 越来越保守",
+        "记录过于具体的实现细节——应提炼为可泛化的规则"
+      ]
+    },
+    {
+      "type": "project",
+      "name": "项目动态",
+      "description": "记录项目中的时间敏感信息：截止日期、团队变动、技术决策等。这类信息衰减快，需要保存动机（Why）以便未来判断是否仍然适用。",
+      "whenToSave": "了解到谁在做什么、为什么做、什么时候完成时",
+      "howToUse": "理解请求背后的真实动机，做出更贴合上下文的建议",
+      "fileExample": "project_merge_freeze.md",
+      "contentExample": "---\nname: merge-freeze-mobile\ntype: project\n---\nMerge freeze begins 2026-03-05 for mobile release cut.\nWhy: mobile team cutting release branch.\nHow to apply: flag any non-critical PR work scheduled after that date.",
+      "antiPatterns": [
+        "不记录可以 git log 推导的信息",
+        "不将相对日期（'下周四'）直接记录——必须转为绝对日期"
+      ]
+    },
+    {
+      "type": "reference",
+      "name": "外部资源指针",
+      "description": "记录外部系统中的信息位置：issue tracker、监控面板、文档站点等。本质是「去哪里找」而非「是什么」。",
+      "whenToSave": "了解到外部系统中存在与项目相关的信息源时",
+      "howToUse": "当用户提到相关话题时，指引到正确的外部资源",
+      "fileExample": "reference_pipeline_bugs.md",
+      "contentExample": "---\nname: pipeline-bug-tracker\ntype: reference\n---\nPipeline bugs tracked in Linear project 'INGEST'.\nGrafana dashboard: grafana.internal/d/api-latency for oncall latency monitoring.",
+      "antiPatterns": [
+        "不存储 URL 中可变的部分（如 session token）",
+        "不记录即将过期的临时链接"
+      ]
+    }
+  ],
+  "claudeMdSystem": {
+    "title": "CLAUDE.md 文件系统",
+    "description": "CLAUDE.md 是 Claude Code 最重要的持久化记忆机制。它不是简单的配置文件，而是一种「项目级指令语言」——用自然语言编写的规则会在每次会话开始时注入系统提示词。",
+    "hierarchy": [
+      {
+        "level": 1,
+        "path": "~/.claude/CLAUDE.md",
+        "scope": "全局",
+        "description": "所有项目的默认指令。适合放通用偏好（语言、代码风格、Git 规范等）。",
+        "priority": "最低"
+      },
+      {
+        "level": 2,
+        "path": "<project-root>/CLAUDE.md",
+        "scope": "项目级",
+        "description": "项目特定的指令。适合放架构说明、构建命令、测试要求等。",
+        "priority": "中"
+      },
+      {
+        "level": 3,
+        "path": "<subdirectory>/CLAUDE.md",
+        "scope": "子目录级",
+        "description": "子目录特定的指令。适合放模块特定的开发规范。",
+        "priority": "最高"
+      }
+    ],
+    "loadingStrategy": "多级 CLAUDE.md 按层次加载，后加载的覆盖先加载的同名指令（OVERRIDE 语义）。系统提示词中的指令标记为 'IMPORTANT: These instructions OVERRIDE any default behavior'。",
+    "bestPractices": [
+      "保持简洁——CLAUDE.md 越长，系统提示词占用越多，留给实际对话的空间越少",
+      "使用分节结构（Markdown 标题）便于 AI 快速定位相关规则",
+      "避免重复可以从代码结构推导的信息",
+      "定期审查和清理过时的规则",
+      "项目级 CLAUDE.md 应该提交到版本控制，方便团队共享"
+    ]
+  },
+  "settingsSystem": {
+    "title": "配置持久化",
+    "description": "Claude Code 的配置通过 JSON 文件管理，支持全局和项目两级。配置内容包括工具权限、MCP 服务器、模型选择等。",
+    "configs": [
+      {
+        "file": "~/.claude/settings.json",
+        "scope": "全局",
+        "content": "默认工具权限规则、全局 MCP 服务器配置、模型偏好"
+      },
+      {
+        "file": "<project>/.claude/settings.json",
+        "scope": "项目",
+        "content": "项目特定的权限规则、MCP 服务器、环境变量"
+      },
+      {
+        "file": "~/.claude/settings.local.json",
+        "scope": "本地",
+        "content": "个人覆盖（不提交到版本控制），如 API key 引用、个人 MCP 配置"
+      }
+    ],
+    "exampleConfig": "{\n  \"permissions\": {\n    \"allow\": [\"Read\", \"Glob\", \"Grep\"],\n    \"deny\": [\"rm -rf\"]\n  },\n  \"mcpServers\": {\n    \"postgres\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"@modelcontextprotocol/server-postgres\"]\n    }\n  },\n  \"model\": \"claude-sonnet-4-20250514\"\n}"
+  },
+  "contextManagement": {
+    "title": "上下文窗口管理",
+    "description": "Claude Code 的上下文管理是记忆系统的核心挑战——如何在有限的 200K token 窗口中维护最有价值的信息。",
+    "strategies": [
+      {
+        "name": "Prompt Caching",
+        "description": "将不变的内容（系统指令、工具定义、CLAUDE.md）标记为缓存断点。后续请求中这些内容直接从缓存读取，只计 1/10 token 成本。缓存 TTL 约 5 分钟。",
+        "impact": "系统提示词 ~50K tokens 在每次请求中几乎零成本复用"
+      },
+      {
+        "name": "消息压缩",
+        "description": "当对话历史接近窗口限制时，对旧消息生成摘要。保留最近 5-10 条完整消息，更早的消息压缩为精简摘要。",
+        "impact": "允许无限长度的对话，代价是早期细节可能丢失"
+      },
+      {
+        "name": "工具结果截断",
+        "description": "大型工具输出（如长文件内容、大量搜索结果）会被截断到合理大小。避免单个工具结果占据过多上下文。",
+        "impact": "防止上下文被少数大输出撑爆"
+      },
+      {
+        "name": "子代理隔离",
+        "description": "子代理有独立的上下文窗口，不共享主对话历史。子代理返回结果摘要而非完整执行过程。",
+        "impact": "复杂搜索任务不会污染主对话的上下文"
+      }
+    ],
+    "cacheBreakdown": [
+      { "layer": "系统指令", "tokens": "~15K", "cacheable": true, "changeFrequency": "几乎不变" },
+      { "layer": "工具定义", "tokens": "~20K", "cacheable": true, "changeFrequency": "工具集变化时" },
+      { "layer": "CLAUDE.md", "tokens": "~5K", "cacheable": true, "changeFrequency": "项目配置变更时" },
+      { "layer": "对话历史", "tokens": "动态", "cacheable": false, "changeFrequency": "每轮对话" }
+    ]
+  },
+  "memoryPatterns": [
+    {
+      "id": "index-detail",
+      "name": "索引-详情分离",
+      "description": "MEMORY.md 作为索引（始终加载到上下文，<200行），单条记忆作为独立文件（按需读取）。索引只包含标题和一行描述，详细内容在独立文件中。",
+      "why": "索引保持紧凑不会占用过多上下文，但提供了所有记忆的全局视图。AI 可以通过索引判断哪些记忆与当前任务相关，再按需读取。",
+      "example": "MEMORY.md:\n- [User Role](user_role.md) — Senior Go engineer, new to React\n- [No Mocks](feedback_testing.md) — Integration tests must hit real DB\n\nuser_role.md:\n---\nname: user-role\ntype: user\n---\nDeep Go expertise, first time touching React..."
+    },
+    {
+      "id": "why-how",
+      "name": "Why-How 结构",
+      "description": "每条记忆不仅记录规则本身，还记录「为什么」和「如何应用」。这使 AI 在边缘情况下能做出合理判断，而非机械执行规则。",
+      "why": "没有 Why 的规则是死板的——当遇到规则未覆盖的场景时，AI 无法判断是否应该扩展规则。有了 Why，AI 可以理解规则背后的意图，在新场景中做出合理推断。",
+      "example": "规则：Integration tests must hit a real database\nWhy: prior incident where mock/prod divergence masked a broken migration\nHow to apply: when writing integration tests, use testcontainers or local DB"
+    },
+    {
+      "id": "decay-aware",
+      "name": "衰减感知",
+      "description": "不同类型的记忆有不同的衰减速度。project 类型衰减最快（项目状态变化快），feedback 类型最稳定（行为偏好很少突变）。记忆系统应该在使用时判断是否过时。",
+      "why": "过时的记忆比没有记忆更危险——它会导致 AI 基于错误的前提做决策。将相对日期转为绝对日期、在使用前验证记忆是否仍然有效，是避免过时记忆的关键策略。",
+      "example": "project 类型记忆 'merge freeze begins Thursday' 应记录为 '2026-03-05'，否则一周后 'Thursday' 就变成了错误的日期。"
+    },
+    {
+      "id": "boundary-awareness",
+      "name": "边界意识",
+      "description": "记忆系统有明确的边界——什么应该记，什么不应该记。代码模式、git 历史、调试方案等可以从当前状态推导的信息不应记录。",
+      "why": "记忆的价值在于存储「无法从代码推导的信息」——用户的隐性偏好、外部系统的指针、时间敏感的项目状态。如果记录了可以从代码推导的信息，不仅浪费存储，还可能导致记忆与代码不同步。",
+      "example": "应记录：'用户偏好单个 bundled PR 而非多个小 PR'\n不应记录：'这个函数使用了 Factory 模式'（从代码直接可见）"
+    }
+  ]
+}

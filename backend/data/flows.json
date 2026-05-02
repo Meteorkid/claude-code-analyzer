@@ -1,0 +1,189 @@
+[
+  {
+    "id": "main-flow",
+    "name": "主执行流程",
+    "description": "从用户输入到最终回复的完整链路",
+    "steps": [
+      {
+        "id": "f1",
+        "type": "start",
+        "label": "用户输入",
+        "description": "用户在终端输入自然语言指令或斜杠命令",
+        "details": "输入可以是：1) 自然语言描述的编程任务；2) 斜杠命令（/help、/clear、/compact 等）；3) 管道输入的文件内容；4) 多行编辑的复杂指令。"
+      },
+      {
+        "id": "f2",
+        "type": "process",
+        "label": "输入预处理",
+        "description": "解析输入类型，加载项目上下文",
+        "details": "1) 检测是否为斜杠命令，是则直接处理；2) 加载 CLAUDE.md 项目指令；3) 准备工具描述注入；4) 构建初始消息数组。"
+      },
+      {
+        "id": "f3",
+        "type": "process",
+        "label": "构建 API 请求",
+        "description": "组装完整的 API 请求，包括系统提示、工具定义、消息历史",
+        "details": "请求包含：system（系统指令 + CLAUDE.md）、tools（所有可用工具的 Schema）、messages（对话历史 + 当前输入）。使用 prompt caching 标记不变的部分。"
+      },
+      {
+        "id": "f4",
+        "type": "process",
+        "label": "调用 Claude API",
+        "description": "发送请求到 Anthropic API，使用流式响应",
+        "details": "使用 Anthropic SDK 发送请求，支持：1) 流式输出（SSE）；2) 自动重试（网络错误、限流）；3) 多模型支持；4) token 使用量统计。"
+      },
+      {
+        "id": "f5",
+        "type": "decision",
+        "label": "解析响应类型",
+        "description": "判断模型响应是文本回复还是工具调用",
+        "details": "stop_reason 字段决定：'end_turn' = 文本回复（结束循环）；'tool_use' = 工具调用（继续循环）；'max_tokens' = 达到 token 上限（需要压缩上下文）。"
+      },
+      {
+        "id": "f6",
+        "type": "process",
+        "label": "权限检查",
+        "description": "检查工具调用是否被允许",
+        "details": "权限系统根据当前模式（Plan/Edit/Full）和自定义规则判断：Allow（直接执行）、Ask（弹出确认框）、Deny（拒绝并通知模型）。"
+      },
+      {
+        "id": "f7",
+        "type": "process",
+        "label": "执行工具",
+        "description": "调用对应的工具执行函数，获取结果",
+        "details": "工具执行过程：1) 参数验证；2) 执行操作；3) 捕获输出和错误；4) 返回标准化的结果格式（包含 stdout、stderr、exit code 等）。"
+      },
+      {
+        "id": "f8",
+        "type": "process",
+        "label": "更新上下文",
+        "description": "将工具结果加入消息历史，准备下一轮推理",
+        "details": "将 assistant 的 tool_use 消息和 user 的 tool_result 消息加入历史。检查上下文大小，必要时触发压缩。"
+      },
+      {
+        "id": "f9",
+        "type": "end",
+        "label": "输出结果",
+        "description": "将最终回复展示给用户",
+        "details": "输出格式：1) Markdown 渲染；2) 代码块语法高亮；3) 工具执行过程展示；4) token 使用统计；5) 耗时统计。"
+      }
+    ],
+    "edges": [
+      { "source": "f1", "target": "f2" },
+      { "source": "f2", "target": "f3" },
+      { "source": "f3", "target": "f4" },
+      { "source": "f4", "target": "f5" },
+      { "source": "f5", "target": "f6", "label": "工具调用" },
+      { "source": "f5", "target": "f9", "label": "文本回复" },
+      { "source": "f6", "target": "f7", "label": "允许" },
+      { "source": "f6", "target": "f9", "label": "拒绝" },
+      { "source": "f7", "target": "f8" },
+      { "source": "f8", "target": "f4", "label": "继续循环" }
+    ]
+  },
+  {
+    "id": "tool-execution",
+    "name": "工具执行流程",
+    "description": "单个工具从调用到返回结果的详细过程",
+    "steps": [
+      {
+        "id": "t1",
+        "type": "start",
+        "label": "接收 tool_use",
+        "description": "从模型响应中解析出工具调用请求",
+        "details": "解析 tool_use content block，提取 tool name、tool input（JSON 格式参数）、tool use id。"
+      },
+      {
+        "id": "t2",
+        "type": "process",
+        "label": "参数验证",
+        "description": "根据工具的 JSON Schema 验证输入参数",
+        "details": "使用 JSON Schema 验证器检查：1) 必填参数是否存在；2) 参数类型是否正确；3) 枚举值是否合法；4) 格式约束（如路径格式）。"
+      },
+      {
+        "id": "t3",
+        "type": "decision",
+        "label": "权限检查",
+        "description": "检查该工具调用是否被允许执行",
+        "details": "权限检查链：1) 检查预设权限；2) 检查自定义规则；3) 检查路径安全（文件操作工具）；4) 必要时弹出用户确认。"
+      },
+      {
+        "id": "t4",
+        "type": "process",
+        "label": "执行工具逻辑",
+        "description": "调用工具的具体实现函数",
+        "details": "每种工具有不同的执行逻辑：Read/Write/Edit 操作文件系统；Bash 执行 Shell 命令；WebFetch 获取网页内容；Agent 派发子任务等。"
+      },
+      {
+        "id": "t5",
+        "type": "process",
+        "label": "结果格式化",
+        "description": "将工具执行结果转换为标准化格式",
+        "details": "结果格式：{ type: 'tool_result', tool_use_id, content: [...] }。内容可以是文本、图片、错误信息等。大结果会被截断。"
+      },
+      {
+        "id": "t6",
+        "type": "end",
+        "label": "返回结果",
+        "description": "将结果返回给 Agent 循环",
+        "details": "结果被加入消息历史，作为下一轮模型推理的上下文。错误信息会包含在结果中，让模型可以理解失败原因并调整策略。"
+      }
+    ],
+    "edges": [
+      { "source": "t1", "target": "t2" },
+      { "source": "t2", "target": "t3", "label": "验证通过" },
+      { "source": "t3", "target": "t4", "label": "允许执行" },
+      { "source": "t4", "target": "t5" },
+      { "source": "t5", "target": "t6" }
+    ]
+  },
+  {
+    "id": "context-compression",
+    "name": "上下文压缩流程",
+    "description": "当上下文接近窗口限制时的压缩策略",
+    "steps": [
+      {
+        "id": "c1",
+        "type": "start",
+        "label": "触发检查",
+        "description": "每次 API 调用前检查上下文大小",
+        "details": "估算当前消息历史的 token 数量，如果接近模型的上下文窗口限制（如 200K tokens），触发压缩流程。"
+      },
+      {
+        "id": "c2",
+        "type": "process",
+        "label": "识别关键内容",
+        "description": "标记哪些内容必须保留，哪些可以压缩",
+        "details": "必须保留：1) 最近 5-10 条消息；2) 用户的原始需求；3) 当前任务的关键上下文。可以压缩：1) 早期的对话历史；2) 重复的工具调用结果；3) 中间的推理过程。"
+      },
+      {
+        "id": "c3",
+        "type": "process",
+        "label": "生成摘要",
+        "description": "对可以压缩的内容生成精简摘要",
+        "details": "使用 Claude 自身的能力生成摘要：将旧消息打包发送给模型，要求生成保留关键信息的精简版本。或者使用简单的截断策略。"
+      },
+      {
+        "id": "c4",
+        "type": "process",
+        "label": "重建上下文",
+        "description": "用摘要替换旧消息，保持上下文连续性",
+        "details": "新消息历史 = [系统指令] + [摘要消息] + [最近的完整消息]。摘要消息标记为特殊类型，让模型知道这是压缩后的历史。"
+      },
+      {
+        "id": "c5",
+        "type": "end",
+        "label": "继续执行",
+        "description": "使用压缩后的上下文继续 Agent 循环",
+        "details": "压缩后可以继续正常的消息交换，直到再次接近限制。压缩是渐进的，不会一次性删除太多内容。"
+      }
+    ],
+    "edges": [
+      { "source": "c1", "target": "c2", "label": "需要压缩" },
+      { "source": "c1", "target": "c5", "label": "空间充足" },
+      { "source": "c2", "target": "c3" },
+      { "source": "c3", "target": "c4" },
+      { "source": "c4", "target": "c5" }
+    ]
+  }
+]

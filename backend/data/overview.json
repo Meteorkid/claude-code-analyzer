@@ -1,0 +1,34 @@
+{
+  "tagline": "Anthropic 官方命令行 AI 编程助手，将 Claude 的强大能力直接带入终端",
+  "description": "Claude Code 是 Anthropic 推出的交互式 AI 编程工具，以 CLI 形式运行在开发者终端中。它能够理解整个代码库的上下文，执行文件操作、运行命令、搜索代码，并与 Git 工作流深度集成。核心设计理念是「Agentic Coding」——让 AI 像一个有经验的开发者一样，自主规划、执行和验证编程任务。",
+  "metrics": [
+    { "label": "语言", "value": "TypeScript + Python", "icon": "code" },
+    { "label": "运行时", "value": "Node.js (Bun)", "icon": "cpu" },
+    { "label": "协议", "value": "MIT License", "icon": "license" },
+    { "label": "工具数量", "value": "20+ 内置工具", "icon": "tools" },
+    { "label": "支持平台", "value": "macOS / Linux / Windows", "icon": "platform" },
+    { "label": "模型支持", "value": "Claude 4 系列", "icon": "model" }
+  ],
+  "highlights": [
+    {
+      "title": "Agentic 循环",
+      "description": "采用 Think → Act → Observe 循环模式，AI 自主决定下一步行动",
+      "icon": "refresh"
+    },
+    {
+      "title": "工具系统",
+      "description": "20+ 内置工具覆盖文件操作、代码搜索、Git 操作、Shell 执行等",
+      "icon": "hammer"
+    },
+    {
+      "title": "上下文管理",
+      "description": "智能的上下文压缩与缓存机制，支持超长对话不丢失关键信息",
+      "icon": "database"
+    },
+    {
+      "title": "权限控制",
+      "description": "多级权限系统，区分只读操作和危险操作，保护用户代码安全",
+      "icon": "shield"
+    }
+  ]
+}

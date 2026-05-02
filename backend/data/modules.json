@@ -1,0 +1,308 @@
+[
+  {
+    "id": "agent-loop",
+    "name": "Agent 循环",
+    "subtitle": "Think → Act → Observe 核心引擎",
+    "icon": "refresh",
+    "category": "核心引擎",
+    "overview": "Agent 循环是 Claude Code 的心脏，实现了经典的 ReAct（Reasoning + Acting）模式。每次循环中，模型先思考当前状态，然后决定是直接回复用户还是调用工具，观察工具执行结果后继续推理，直到任务完成。",
+    "architecture": {
+      "description": "循环架构遵循 \"Agentic Loop\" 设计模式",
+      "phases": [
+        { "name": "Think", "description": "模型分析当前上下文，决定下一步行动" },
+        { "name": "Act", "description": "如果需要，调用一个或多个工具执行操作" },
+        { "name": "Observe", "description": "收集工具执行结果，更新上下文" },
+        { "name": "Repeat", "description": "将结果反馈给模型，继续循环直到完成" }
+      ]
+    },
+    "keyFiles": [
+      { "path": "src/core/agent.ts", "description": "Agent 主循环实现，管理迭代和工具调用" },
+      { "path": "src/core/loop.ts", "description": "循环控制逻辑，包括最大迭代次数和终止条件" },
+      { "path": "src/core/message.ts", "description": "消息序列化和上下文管理" }
+    ],
+    "codeExample": "// Agent 循环核心逻辑（简化版）\nasync function agentLoop(messages, tools) {\n  while (iterations < MAX_ITERATIONS) {\n    // 1. Think: 发送上下文给 Claude API\n    const response = await claudeAPI.messages.create({\n      model: 'claude-sonnet-4-20250514',\n      messages,\n      tools,\n      max_tokens: 8192\n    });\n    \n    // 2. 检查是否有工具调用\n    if (response.stop_reason === 'tool_use') {\n      const toolCalls = response.content\n        .filter(block => block.type === 'tool_use');\n      \n      // 3. Act: 执行所有工具调用\n      const results = await Promise.all(\n        toolCalls.map(call => executeTool(call))\n      );\n      \n      // 4. Observe: 将结果加入上下文\n      messages.push(\n        { role: 'assistant', content: response.content },\n        { role: 'user', content: results }\n      );\n    } else {\n      // 模型给出了最终回复\n      return response.content;\n    }\n    \n    iterations++;\n  }\n}",
+    "designDecisions": [
+      {
+        "title": "流式处理",
+        "description": "使用 SSE（Server-Sent Events）实现流式输出，用户可以实时看到 AI 的思考和操作过程",
+        "tradeoff": "增加了复杂度，但大幅改善用户体验"
+      },
+      {
+        "title": "并行工具调用",
+        "description": "当模型决定同时调用多个工具时，可以并行执行以提高效率",
+        "tradeoff": "需要处理工具间的依赖关系和并发安全"
+      },
+      {
+        "title": "迭代上限",
+        "description": "设置最大迭代次数防止无限循环，同时支持用户中断",
+        "tradeoff": "可能限制复杂任务的完成，但保证系统稳定性"
+      }
+    ]
+  },
+  {
+    "id": "tool-system",
+    "name": "工具系统",
+    "subtitle": "20+ 内置工具的统一管理框架",
+    "icon": "hammer",
+    "category": "核心引擎",
+    "overview": "工具系统是 Claude Code 与外部世界交互的桥梁。每个工具都有标准化的接口定义（名称、描述、参数 Schema、执行函数），模型通过工具调用协议（tool_use / tool_result）与工具系统通信。工具分为文件操作、代码搜索、Shell 执行、Git 操作等几大类。",
+    "architecture": {
+      "description": "工具注册与执行架构",
+      "phases": [
+        { "name": "注册", "description": "所有工具在启动时注册到工具注册表" },
+        { "name": "描述", "description": "工具描述和 Schema 作为 system prompt 的一部分发送给模型" },
+        { "name": "调用", "description": "模型返回 tool_use 块，系统解析并路由到对应工具" },
+        { "name": "执行", "description": "工具执行操作，返回结果或错误信息" }
+      ]
+    },
+    "keyFiles": [
+      { "path": "src/tools/index.ts", "description": "工具注册表和工具管理器" },
+      { "path": "src/tools/bash.ts", "description": "Shell 命令执行工具" },
+      { "path": "src/tools/fileRead.ts", "description": "文件读取工具" },
+      { "path": "src/tools/fileWrite.ts", "description": "文件写入工具" },
+      { "path": "src/tools/fileEdit.ts", "description": "精确字符串替换编辑工具" },
+      { "path": "src/tools/glob.ts", "description": "文件模式匹配搜索" },
+      { "path": "src/tools/grep.ts", "description": "文件内容搜索" },
+      { "path": "src/tools/agent.ts", "description": "子代理派发工具" }
+    ],
+    "toolCategories": [
+      {
+        "name": "文件操作",
+        "tools": ["Read", "Write", "Edit", "Glob", "Grep"],
+        "description": "文件的读取、创建、修改和搜索"
+      },
+      {
+        "name": "Shell 执行",
+        "tools": ["Bash"],
+        "description": "执行系统命令，支持超时和后台运行"
+      },
+      {
+        "name": "Git 操作",
+        "tools": ["git_status", "git_diff", "git_commit", "git_push"],
+        "description": "Git 版本控制相关操作"
+      },
+      {
+        "name": "子代理",
+        "tools": ["Agent (Explore)", "Agent (Plan)", "Agent (General)"],
+        "description": "派发子任务给专用代理"
+      },
+      {
+        "name": "Web 交互",
+        "tools": ["WebFetch", "WebSearch"],
+        "description": "网页内容获取和搜索"
+      }
+    ],
+    "codeExample": "// 工具定义示例\nconst fileEditTool = {\n  name: 'Edit',\n  description: '执行精确的字符串替换编辑文件。' +\n    'old_string 必须在文件中唯一匹配。',\n  input_schema: {\n    type: 'object',\n    properties: {\n      file_path: {\n        type: 'string',\n        description: '文件的绝对路径'\n      },\n      old_string: {\n        type: 'string',\n        description: '要替换的原始文本'\n      },\n      new_string: {\n        type: 'string',\n        description: '替换后的新文本'\n      },\n      replace_all: {\n        type: 'boolean',\n        default: false,\n        description: '是否替换所有匹配项'\n      }\n    },\n    required: ['file_path', 'old_string', 'new_string']\n  },\n  execute: async (params) => {\n    // 读取文件 → 查找匹配 → 执行替换 → 写回文件\n    const content = await readFile(params.file_path);\n    const updated = content.replace(\n      params.replace_all ? \n        new RegExp(escapeRegex(params.old_string), 'g') :\n        params.old_string,\n      params.new_string\n    );\n    await writeFile(params.file_path, updated);\n    return { success: true };\n  }\n};",
+    "designDecisions": [
+      {
+        "title": "Schema 驱动",
+        "description": "使用 JSON Schema 定义工具参数，自动生成参数验证和文档",
+        "tradeoff": "Schema 表达能力有限，复杂参数需要额外处理"
+      },
+      {
+        "title": "工具描述即文档",
+        "description": "工具描述直接作为模型的参考文档，影响模型何时以及如何使用工具",
+        "tradeoff": "描述措辞对工具使用效果影响很大，需要精心设计"
+      }
+    ]
+  },
+  {
+    "id": "context-management",
+    "name": "上下文管理",
+    "subtitle": "智能窗口管理与缓存优化",
+    "icon": "database",
+    "category": "核心引擎",
+    "overview": "上下文管理是 Claude Code 的关键基础设施，负责在有限的上下文窗口中维护最相关的信息。包括项目指令（CLAUDE.md）加载、对话历史压缩、代码库摘要、以及利用 Anthropic Prompt Caching 减少 token 处理。",
+    "architecture": {
+      "description": "上下文层次结构",
+      "phases": [
+        { "name": "系统层", "description": "固定的系统指令和工具定义（始终存在）" },
+        { "name": "项目层", "description": "CLAUDE.md 项目指令和配置（按需加载）" },
+        { "name": "对话层", "description": "当前对话的消息历史（动态压缩）" },
+        { "name": "工具层", "description": "工具执行结果和中间数据（按需保留）" }
+      ]
+    },
+    "keyFiles": [
+      { "path": "src/context/manager.ts", "description": "上下文管理器主逻辑" },
+      { "path": "src/context/compression.ts", "description": "消息压缩算法" },
+      { "path": "src/context/claudeMd.ts", "description": "CLAUDE.md 文件加载和解析" },
+      { "path": "src/context/cache.ts", "description": "Prompt Caching 策略" }
+    ],
+    "codeExample": "// 上下文压缩策略（简化版）\nfunction compressContext(messages, maxTokens) {\n  let totalTokens = estimateTokens(messages);\n  \n  if (totalTokens <= maxTokens) return messages;\n  \n  // 策略1: 保留最近的消息\n  const recentCount = Math.min(10, messages.length);\n  const recent = messages.slice(-recentCount);\n  const older = messages.slice(0, -recentCount);\n  \n  // 策略2: 对旧消息进行摘要压缩\n  const summary = summarizeMessages(older);\n  \n  // 策略3: 保留关键的工具调用结果\n  const keyToolResults = extractKeyResults(older);\n  \n  return [\n    { role: 'system', content: summary },\n    ...keyToolResults,\n    ...recent\n  ];\n}\n\n// Prompt Caching 标记\nfunction markCacheBreakpoints(messages) {\n  // 系统指令和工具定义标记为缓存断点\n  // 这些内容在多次请求间不变，可以复用缓存\n  return messages.map((msg, i) => {\n    if (i === 0) {\n      return { ...msg, cache_control: { type: 'ephemeral' } };\n    }\n    return msg;\n  });\n}",
+    "designDecisions": [
+      {
+        "title": "滑动窗口 + 摘要",
+        "description": "保留最近 N 条消息的完整内容，对更早的消息生成摘要",
+        "tradeoff": "摘要可能丢失细节，但保证了上下文连续性"
+      },
+      {
+        "title": "Prompt Caching",
+        "description": "利用 Anthropic 的缓存机制，避免重复处理不变的系统指令和工具定义",
+        "tradeoff": "缓存有 TTL 限制，频繁变动的内容不适合缓存"
+      },
+      {
+        "title": "CLAUDE.md 层次加载",
+        "description": "支持全局 (~/.claude/)、项目根目录、子目录多级 CLAUDE.md",
+        "tradeoff": "层次越深优先级越高，但过多配置文件增加管理复杂度"
+      }
+    ]
+  },
+  {
+    "id": "permission-system",
+    "name": "权限控制",
+    "subtitle": "多级安全边界与用户确认机制",
+    "icon": "shield",
+    "category": "安全机制",
+    "overview": "权限控制系统是 Claude Code 的安全保障，确保 AI 的操作在用户可控范围内。采用三级权限模型（Allow / Ask / Deny），支持预设配置和细粒度自定义规则，防止意外的破坏性操作。",
+    "architecture": {
+      "description": "权限检查流程",
+      "phases": [
+        { "name": "工具调用", "description": "Agent 决定调用某个工具" },
+        { "name": "规则匹配", "description": "检查工具是否匹配任何预设或自定义规则" },
+        { "name": "决策", "description": "根据匹配结果决定 Allow / Ask / Deny" },
+        { "name": "执行或拦截", "description": "Allow 则执行，Ask 则弹出确认，Deny 则拒绝" }
+      ]
+    },
+    "keyFiles": [
+      { "path": "src/permissions/manager.ts", "description": "权限管理器主逻辑" },
+      { "path": "src/permissions/rules.ts", "description": "权限规则定义和匹配" },
+      { "path": "src/permissions/presets.ts", "description": "预设权限配置（plan/edit/full）" }
+    ],
+    "permissionLevels": [
+      {
+        "level": "Plan Mode",
+        "description": "只允许读取操作，禁止所有修改。适合代码审查和分析。",
+        "allowed": ["Read", "Glob", "Grep", "WebFetch", "WebSearch"],
+        "denied": ["Write", "Edit", "Bash", "git_commit"]
+      },
+      {
+        "level": "Edit Mode (Default)",
+        "description": "允许文件编辑和部分 Git 操作，Shell 命令需要确认。",
+        "allowed": ["Read", "Write", "Edit", "Glob", "Grep", "git_status", "git_diff"],
+        "ask": ["Bash", "git_commit", "git_push"],
+        "denied": ["rm -rf", "force push"]
+      },
+      {
+        "level": "Full Access",
+        "description": "允许所有操作，仅在执行高风险命令时提醒。",
+        "allowed": ["*"],
+        "ask": ["rm -rf", "force push", "drop table"],
+        "denied": []
+      }
+    ],
+    "codeExample": "// 权限检查流程（简化版）\nasync function checkPermission(toolCall) {\n  const { name, input } = toolCall;\n  \n  // 1. 检查预设规则\n  const preset = getCurrentPreset(); // plan/edit/full\n  if (preset.denied.includes(name)) {\n    return { allowed: false, reason: 'Preset denied' };\n  }\n  if (preset.allowed.includes(name) || \n      preset.allowed.includes('*')) {\n    return { allowed: true };\n  }\n  \n  // 2. 检查自定义规则\n  const customRules = loadCustomRules();\n  for (const rule of customRules) {\n    if (rule.matches(toolCall)) {\n      return rule.evaluate(toolCall);\n    }\n  }\n  \n  // 3. 默认行为：询问用户\n  const userInput = await promptUser(\n    `允许执行 ${name}(${JSON.stringify(input)})？`,\n    ['允许', '拒绝', '始终允许此类操作']\n  );\n  \n  return { allowed: userInput === '允许' };\n}",
+    "designDecisions": [
+      {
+        "title": "默认保守",
+        "description": "未明确允许的操作默认需要用户确认，安全优先",
+        "tradeoff": "增加了交互次数，但降低了误操作风险"
+      },
+      {
+        "title": "规则可持久化",
+        "description": "用户的权限决策可以保存到配置文件，避免重复询问",
+        "tradeoff": "需要管理配置文件的同步和更新"
+      }
+    ]
+  },
+  {
+    "id": "mcp-protocol",
+    "name": "MCP 协议",
+    "subtitle": "Model Context Protocol 外部扩展框架",
+    "icon": "plug",
+    "category": "扩展机制",
+    "overview": "MCP（Model Context Protocol）是 Anthropic 定义的开放协议，允许 Claude Code 连接外部工具服务器，扩展 AI 的能力边界。通过 MCP，你可以让 Claude 查询数据库、调用 API、使用自定义工具，而无需修改 Claude Code 本身的代码。",
+    "architecture": {
+      "description": "MCP 通信架构",
+      "phases": [
+        { "name": "配置", "description": "在 settings.json 中配置 MCP 服务器" },
+        { "name": "连接", "description": "Claude Code 启动时连接配置的 MCP 服务器" },
+        { "name": "发现", "description": "获取服务器提供的工具列表和能力描述" },
+        { "name": "调用", "description": "Agent 可以像使用内置工具一样调用 MCP 工具" }
+      ]
+    },
+    "keyFiles": [
+      { "path": "src/mcp/client.ts", "description": "MCP 客户端实现" },
+      { "path": "src/mcp/transport.ts", "description": "传输层实现（stdio / SSE）" },
+      { "path": "src/mcp/manager.ts", "description": "MCP 服务器生命周期管理" }
+    ],
+    "transportTypes": [
+      {
+        "type": "stdio",
+        "description": "通过标准输入/输出通信，适合本地工具服务器",
+        "useCase": "本地文件处理、系统工具集成"
+      },
+      {
+        "type": "SSE",
+        "description": "通过 HTTP Server-Sent Events 通信，适合远程服务",
+        "useCase": "远程 API 集成、团队共享工具"
+      }
+    ],
+    "codeExample": "// MCP 配置示例 (.claude/settings.json)\n{\n  \"mcpServers\": {\n    \"postgres\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"@modelcontextprotocol/server-postgres\"],\n      \"env\": {\n        \"DATABASE_URL\": \"postgresql://localhost/mydb\"\n      }\n    },\n    \"github\": {\n      \"command\": \"npx\",\n      \"args\": [\"-y\", \"@modelcontextprotocol/server-github\"],\n      \"env\": {\n        \"GITHUB_TOKEN\": \"${GITHUB_TOKEN}\"\n      }\n    },\n    \"custom-api\": {\n      \"url\": \"http://localhost:3001/sse\",\n      \"description\": \"自定义 API 服务器\"\n    }\n  }\n}",
+    "designDecisions": [
+      {
+        "title": "开放协议",
+        "description": "MCP 是一个开放标准，任何开发者都可以实现自己的 MCP 服务器",
+        "tradeoff": "需要协议版本管理和兼容性处理"
+      },
+      {
+        "title": "双传输模式",
+        "description": "支持 stdio（本地）和 SSE（远程）两种传输方式",
+        "tradeoff": "增加了实现复杂度，但覆盖了更多使用场景"
+      }
+    ]
+  },
+  {
+    "id": "sub-agent-system",
+    "name": "子代理系统",
+    "subtitle": "任务分解与并行执行框架",
+    "icon": "git-branch",
+    "category": "核心引擎",
+    "overview": "子代理系统允许主 Agent 循环将复杂任务分解为独立子任务，派发给专用子代理并行执行。每个子代理有独立的上下文和工具集，执行完成后将结果摘要返回给主循环。这种设计既提高了效率，又保护了主上下文窗口不被大量搜索结果淹没。",
+    "architecture": {
+      "description": "子代理派发与回收架构",
+      "phases": [
+        { "name": "任务分析", "description": "主循环判断某个子任务适合派发给子代理" },
+        { "name": "代理选择", "description": "根据任务类型选择合适的子代理类型" },
+        { "name": "并行执行", "description": "子代理独立执行任务，有自己的上下文" },
+        { "name": "结果回收", "description": "子代理返回结果摘要，主循环继续" }
+      ]
+    },
+    "keyFiles": [
+      { "path": "src/agents/types.ts", "description": "子代理类型定义" },
+      { "path": "src/agents/explore.ts", "description": "Explore 子代理（代码搜索）" },
+      { "path": "src/agents/plan.ts", "description": "Plan 子代理（架构规划）" }
+    ],
+    "agentTypes": [
+      {
+        "name": "Explore",
+        "description": "快速只读代码搜索代理，用于定位文件和符号",
+        "tools": ["Read", "Glob", "Grep"],
+        "useCase": "查找函数定义、文件位置、代码引用"
+      },
+      {
+        "name": "Plan",
+        "description": "软件架构师代理，设计实现方案",
+        "tools": ["Read", "Glob", "Grep", "WebFetch"],
+        "useCase": "分析代码结构、设计实现方案、评估影响范围"
+      },
+      {
+        "name": "General",
+        "description": "通用任务代理，可执行完整的子任务",
+        "tools": ["*"],
+        "useCase": "复杂的独立子任务、需要多步骤操作的工作"
+      }
+    ],
+    "designDecisions": [
+      {
+        "title": "上下文隔离",
+        "description": "每个子代理有独立的上下文，不共享主循环的对话历史",
+        "tradeoff": "可能重复获取信息，但避免了上下文污染"
+      },
+      {
+        "title": "结果摘要",
+        "description": "子代理返回精简的结果摘要，而非完整的执行过程",
+        "tradeoff": "可能丢失细节，但保护了主上下文窗口"
+      }
+    ]
+  }
+]
