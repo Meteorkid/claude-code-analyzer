@@ -14,6 +14,12 @@
 - 所有数据项标注**来源与置信度**
 - 前后端分离，数据通过 REST API 加载
 
+## 截图
+
+### 项目概览
+
+![Claude Code Analyzer 概览](docs/screenshots/claude-code-analyzer-overview.png)
+
 ## 分析维度
 
 | 页面 | 内容 |
